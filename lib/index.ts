@@ -12,9 +12,10 @@ export class TscircuitApiClient {
   private ky: KyInstance
   private compileKy: KyInstance
 
-  constructor({ baseUrl, apiKey }: TscircuitApiClientParameters) {
+  constructor({ baseUrl, apiKey }: TscircuitApiClientParameters = {}) {
     this.baseUrl = baseUrl ?? "https://api.tscircuit.com"
-    this.apiKey = apiKey ?? process.env.TSCIRCUIT_API_KEY
+    const resolvedApiKey = (apiKey ?? process.env.TSCIRCUIT_API_KEY)?.trim()
+    this.apiKey = resolvedApiKey || undefined
 
     if (!this.apiKey) {
       throw new Error(
@@ -55,8 +56,11 @@ export class TscircuitApiClient {
       chip_name?: string
     }): Promise<Datasheet> => {
       const searchParams: Record<string, string> = {}
-      if (datasheet_id) searchParams.datasheet_id = datasheet_id
-      if (chip_name) searchParams.chip_name = chip_name
+      if (datasheet_id?.trim()) searchParams.datasheet_id = datasheet_id.trim()
+      if (chip_name?.trim()) searchParams.chip_name = chip_name.trim()
+      if (Object.keys(searchParams).length === 0) {
+        throw new Error("Either datasheet_id or chip_name must be provided")
+      }
       const res = await this.ky
         .get("datasheets/get", { searchParams })
         .json<{ datasheet: Datasheet }>()
@@ -67,6 +71,7 @@ export class TscircuitApiClient {
     }: {
       chip_name: string
     }): Promise<Datasheet> => {
+      let needsCreate = false
       try {
         const existing = await this.datasheets.get({ chip_name })
         if (existing.pin_information) return existing
@@ -74,9 +79,12 @@ export class TscircuitApiClient {
         if (!(err instanceof Error) || (err as any)?.response?.status !== 404) {
           throw err
         }
+        needsCreate = true
       }
 
-      await this.datasheets.create({ chip_name })
+      if (needsCreate) {
+        await this.datasheets.create({ chip_name })
+      }
 
       for (let i = 0; i < 60; i++) {
         await new Promise((r) => setTimeout(r, 1000))
